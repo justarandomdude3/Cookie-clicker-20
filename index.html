@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Cookie Clicker Prestige Edition</title>
+<style>
+body { font-family: Arial; text-align:center; background:#f8e6c8; margin:0; padding:0;}
+#cookie { font-size:72px; padding:30px 60px; margin:20px; cursor:pointer; background:#d2691e; color:white; border-radius:20px; transition: transform 0.2s; }
+.section { margin:20px; padding:10px; background:#fff3e0; border-radius:10px; display:inline-block; min-width:300px; vertical-align:top; }
+button { margin:5px; padding:8px 16px; cursor:pointer; border-radius:8px; }
+#resetButton { margin-top:30px; padding:10px 20px; font-size:18px; background:red; color:white; border:none; border-radius:10px; cursor:pointer; }
+#buyToggle { position:absolute; top:10px; right:10px; padding:8px 16px; background:#ffa500; border:none; border-radius:8px; cursor:pointer; }
+#codeInput { margin-top:20px; padding:8px; }
+#message { color:red; font-weight:bold; margin-top:10px; }
+#prestigeRequired { margin-top:5px; font-weight:bold; }
+#notification, #secretPopup, #winPopup {
+    position:fixed; right:50%; top:50%; transform:translate(50%, -50%);
+    background:#ffd700; padding:15px 30px; border-radius:10px; font-weight:bold; display:none; z-index:1000;
+}
+#secretPopup { background:gold; top:100px; right:50px; transform:none; }
+#gameCounter { position:absolute; top:10px; left:10px; font-weight:bold; background:#ffa; padding:5px 10px; border-radius:8px; }
+#boostTracker { background:#ffe4b5; padding:10px 20px; font-weight:bold; border-radius:8px; margin-top:10px; }
+</style>
+</head>
+<body>
+
+<div id="gameCounter">Games Completed: 0</div>
+<h1>Cookie Clicker Prestige Edition</h1>
+<div id="boostTracker">Click Power: 1 | Multiplier: 1 | Prestige Multiplier: 1</div>
+<button id="cookie">Click Me!</button>
+<button id="buyToggle">x1</button>
+<h2 id="winText"></h2>
+<h2>Cookies: <span id="score">0</span></h2>
+<h3>Total CPS: <span id="totalCPS">0</span></h3>
+<p id="prestigeWord" style="cursor:pointer; text-decoration:underline;">Prestige</p>
+<button id="prestigeBtn">Prestige</button>
+<p id="prestigeRequired"></p>
+
+<div class="section" id="clickSection"><h2>Click Upgrades (+1 to +10)</h2><div id="clickUpgrades"></div></div>
+<div class="section" id="multSection"><h2>Multipliers</h2><div id="multipliers"></div></div>
+<div class="section" id="autoSection"><h2>Auto Clickers</h2><div id="autoClickers"></div></div>
+
+<input id="codeInput" placeholder="Enter code" />
+<button onclick="enterCode()">Submit</button>
+<div id="message"></div>
+<div id="notification"></div>
+<div id="secretPopup"></div>
+<div id="winPopup"></div>
+<button id="resetButton" onclick="resetAll()">Reset All Progress</button>
+
+<script>
+// --- Big Number Formatting ---
+function formatBigInt(n){ const billion=1000000000n; if(n<billion) return n.toString(); const str=n.toString(); const exp=str.length-1; return `${str[0]}e+${exp}`; }
+
+// --- Notifications & Popups ---
+function showNotification(msg){let n=document.getElementById("notification"); n.innerText=msg; n.style.display="block"; setTimeout(()=>{n.style.display="none";},5000);}
+function showSecretPopup(msg){let p=document.getElementById("secretPopup"); p.innerText=msg; p.style.display="block"; setTimeout(()=>{p.style.display="none";},2000);}
+function showWinPopup(msg){let w=document.getElementById("winPopup"); w.innerText=msg; w.style.display="block"; setTimeout(()=>{w.style.display="none";},5000);}
+
+// --- Game State ---
+let score=0n, clickPower=1n, multiplier=1n, prestigeMultiplier=1n;
+let buyAmount=1, prestigeClickCount=0;
+let secretPrestigeBoostUsed=false;
+let currentWinIndex=0, gamesCompleted=0;
+let winGoals=[10n**100n,10n**100n,10n**200n,10n**300n];
+
+// Codes usage trackers
+let multiplierCodeUsed=false, allFreeCodeUsed=false;
+
+// Buy toggle options
+let buyOptions=[1,10,100,"max"];
+let currentBuyIndex=0;
+
+// Click upgrades +1 to +10
+let clickUpgrades=[];
+for(let i=1;i<=10;i++){clickUpgrades.push({bonus:BigInt(i), cost:BigInt(i*10), owned:0n});}
+
+// Multipliers
+let multipliers=[
+    {name:"x2 Multiplier",cost:100000n,factor:2n},
+    {name:"x3 Multiplier",cost:300000n,factor:3n},
+    {name:"x4 Multiplier",cost:900000n,factor:4n},
+    {name:"x5 Multiplier",cost:3600000n,factor:5n}
+];
+
+// Auto Clickers
+let autoClickers=[
+    {name:"Cursor",cost:15n,cps:1n,amount:0n},
+    {name:"Grandma",cost:100n,cps:5n,amount:0n},
+    {name:"Farm",cost:1100n,cps:50n,amount:0n},
+    {name:"Factory",cost:12000n,cps:200n,amount:0n},
+    {name:"Bank",cost:100000n,cps:1000n,amount:0n},
+    {name:"Temple",cost:1000000n,cps:5000n,amount:0n},
+    {name:"Wizard Tower",cost:10000000n,cps:20000n,amount:0n},
+    {name:"Shipment",cost:100000000n,cps:50000n,amount:0n},
+    {name:"Alchemy Lab",cost:1000000000n,cps:100000n,amount:0n},
+    {name:"Portal",cost:10000000000n,cps:500000n,amount:0n}
+];
+
+// --- Core Functions ---
+function clickCookie(){ let amt=buyAmount==="max"?1n:BigInt(buyAmount); let gain=clickPower*multiplier*prestigeMultiplier*amt; score+=gain; updateDisplay(); checkWin(); saveGame(); }
+document.getElementById("cookie").onclick=clickCookie;
+
+// --- Buy Toggle ---
+document.getElementById("buyToggle").onclick=function(){ currentBuyIndex=(currentBuyIndex+1)%buyOptions.length; document.getElementById("buyToggle").innerText="x"+buyOptions[currentBuyIndex]; buyAmount=buyOptions[currentBuyIndex]; };
+
+// --- Enter Code Function ---
+function enterCode(){
+    let code = document.getElementById("codeInput").value.trim();
+    document.getElementById("codeInput").value = "";
+    let msg = "";
+
+    if(code === "1milcookies") {
+        score += 1000000n;
+        msg = "Added 1,000,000 cookies!";
+    } else if(code === "trillioncookiesforthewin") {
+        score += 1000000000000n;
+        msg = "Added 1,000,000,000,000 cookies!";
+    } else if(code === "multiplierpls") {
+        multiplier *= 10n;
+        msg = "Multiplier x10 applied!";
+    } else if(code === "SimonIsTheCreator") {
+        clickUpgrades.forEach(u => u.cost = 0n);
+        multipliers.forEach(m => m.cost = 0n);
+        msg = "All upgrades are now free!";
+    } else if(code === "1e300") {
+        score += 10n**300n;
+        msg = "Added 1e300 cookies!";
+    } else {
+        msg = "WRONG!!! (hint: beat the game more than once for all the codes)";
+    }
+
+    document.getElementById("message").innerText = msg;
+    updateDisplay();
+    saveGame();
+}
+
+// --- Update Display ---
+function updateDisplay(){ document.getElementById("score").innerText=formatBigInt(score); document.getElementById("prestigeRequired").innerText="Cookies needed to Prestige: 1e15"; document.getElementById("gameCounter").innerText="Games Completed: "+gamesCompleted; document.getElementById("boostTracker").innerText=`Click Power: ${formatBigInt(clickPower)} | Multiplier: ${formatBigInt(multiplier)} | Prestige Multiplier: ${formatBigInt(prestigeMultiplier)}`;
+
+let cuHTML=""; clickUpgrades.forEach((u,i)=>{cuHTML+=`<button onclick="buyClickUpgrade(${i})">+${u.bonus} | Cost: ${formatBigInt(u.cost)} | Owned: ${u.owned}</button><br>`;}); document.getElementById("clickUpgrades").innerHTML=cuHTML;
+
+let mHTML=""; multipliers.forEach((m,i)=>{mHTML+=`<button onclick="buyMultiplier(${i})">${m.name} | Cost: ${formatBigInt(m.cost)}</button><br>`;}); document.getElementById("multipliers").innerHTML=mHTML;
+
+let aHTML=""; autoClickers.forEach((a,i)=>{aHTML+=`<button onclick="buyAuto(${i})">${a.name} | Cost: ${formatBigInt(a.cost)} | Gives: ${formatBigInt(a.cps)} cps | Owned: ${a.amount}</button><br>`;}); document.getElementById("autoClickers").innerHTML=aHTML; }
+
+// --- Buy Functions ---
+function buyClickUpgrade(i){ let u=clickUpgrades[i]; let amt=buyAmount==="max"?1n:BigInt(buyAmount); if(score>=u.cost*amt){ score-=u.cost*amt; u.owned+=amt; clickPower+=u.bonus*amt; u.cost=u.cost*14n/10n; updateDisplay(); saveGame(); } }
+function buyMultiplier(i){ let m=multipliers[i]; let amt=buyAmount==="max"?1n:BigInt(buyAmount); if(score>=m.cost*amt){ score-=m.cost*amt; multiplier*=m.factor; m.cost*=3n; updateDisplay(); saveGame(); } }
+function buyAuto(i){ let a=autoClickers[i]; let amt=buyAmount==="max"?1n:BigInt(buyAmount); if(score>=a.cost*amt){ score-=a.cost*amt; a.amount+=amt; a.cost*=3n; updateDisplay(); saveGame(); } }
+
+// --- Reset ---
+function resetAll(){
+    score=0n; clickPower=1n; multiplier=1n;
+    buyAmount=1; prestigeClickCount=0; secretPrestigeBoostUsed=false;
+    currentWinIndex=0; 
+    clickUpgrades.forEach((u,i)=>{u.owned=0n; u.cost=BigInt((i+1)*10);});
+    multipliers.forEach((m,i)=>{m.cost = BigInt([100000,300000,900000,3600000][i]);});
+    autoClickers.forEach((a,i)=>{a.amount=0n; a.cost = BigInt([15,100,1100,12000,100000,1000000,10000000,100000000,1000000000,10000000000][i]);});
+    document.getElementById("message").innerText="";
+    saveGame();
+    updateDisplay();
+    showNotification("All progress wiped! Prestige remains.");
+}
+
+// --- Check Win & Alerts ---
+function checkWin(){ 
+    if(score>=winGoals[currentWinIndex]){
+        gamesCompleted++;
+        switch(gamesCompleted){
+            case 1: alert("code:1milcookies"); break;
+            case 2: alert("code:trillioncookiesforthewin"); break;
+            case 3: alert("code:multiplierpls"); break;
+            case 4: alert("collect your prize from Simon which is $1 say the phrase SimonIsTheCreator"); break;
+            case 20: alert("1e300 say it to collect $2 from me"); break;
+        }
+        showWinPopup(`You reached goal ${formatBigInt(winGoals[currentWinIndex])}!`);
+        currentWinIndex=Math.min(currentWinIndex+1,winGoals.length-1);
+        updateDisplay();
+        saveGame();
+    }
+}
+
+// --- Prestige Easter Egg ---
+document.getElementById("prestigeWord").onclick=function(){ prestigeClickCount++; if(prestigeClickCount>=10 && !secretPrestigeBoostUsed){ prestigeMultiplier*=2n; secretPrestigeBoostUsed=true; showSecretPopup("Secret Prestige Boost Activated!"); saveGame(); } };
+
+// --- Auto Save/Load ---
+function saveGame(){ const saveData={ score:score.toString(), clickPower:clickPower.toString(), multiplier:multiplier.toString(), prestigeMultiplier:prestigeMultiplier.toString(), clickUpgrades:clickUpgrades.map(u=>({bonus:u.bonus.toString(),cost:u.cost.toString(),owned:u.owned.toString()})), multipliers:multipliers.map(m=>({name:m.name,cost:m.cost.toString(),factor:m.factor.toString()})), autoClickers:autoClickers.map(a=>({name:a.name,cost:a.cost.toString(),cps:a.cps.toString(),amount:a.amount.toString()})), secretPrestigeBoostUsed, gamesCompleted }; localStorage.setItem("cookieSave",JSON.stringify(saveData)); }
+function loadGame(){ const saveData=JSON.parse(localStorage.getItem("cookieSave")); if(saveData){ score=BigInt(saveData.score); clickPower=BigInt(saveData.clickPower); multiplier=BigInt(saveData.multiplier); prestigeMultiplier=BigInt(saveData.prestigeMultiplier); clickUpgrades=saveData.clickUpgrades.map(u=>({bonus:BigInt(u.bonus),cost:BigInt(u.cost),owned:BigInt(u.owned)})); multipliers=saveData.multipliers.map(m=>({name:m.name,cost:BigInt(m.cost),factor:BigInt(m.factor)})); autoClickers=saveData.autoClickers.map(a=>({name:a.name,cost:BigInt(a.cost),cps:BigInt(a.cps),amount:BigInt(a.amount)})); secretPrestigeBoostUsed=saveData.secretPrestigeBoostUsed; gamesCompleted=saveData.gamesCompleted; updateDisplay(); } }
+loadGame();
+
+// --- Auto CPS Interval ---
+setInterval(()=>{let cps=autoClickers.reduce((a,c)=>a+c.amount*c.cps,0n); score+=cps; updateDisplay(); saveGame();},1000);
+</script>
+</body>
+</html>
